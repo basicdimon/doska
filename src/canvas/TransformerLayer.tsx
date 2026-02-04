@@ -1,8 +1,7 @@
-import React, { useEffect, useRef } from 'react';
 import { Layer, Transformer } from 'react-konva';
-import Konva from 'konva';
 import { useBoardStore } from '../store/useBoardStore';
-import { ShapeElement } from '../model/types';
+import { useRef, useEffect } from 'react';
+import Konva from 'konva';
 
 export const TransformerLayer = () => {
   const { selectedIds, elements, updateElement } = useBoardStore();
@@ -22,11 +21,26 @@ export const TransformerLayer = () => {
     }
   }, [selectedIds, elements]);
 
+  const handleTransform = () => {
+    const nodes = trRef.current?.nodes();
+    if (!nodes) return;
+    
+    nodes.forEach((node: Konva.Node) => {
+         const el = elements.find(e => e.id === node.id());
+         if (el?.type === 'text') {
+             // For text, update width instead of scale to support wrapping
+             node.width(node.width() * node.scaleX());
+             node.scaleX(1);
+             node.scaleY(1);
+         }
+    });
+  };
+
   const handleTransformEnd = () => {
     const nodes = trRef.current?.nodes();
     if (!nodes) return;
 
-    nodes.forEach((node) => {
+    nodes.forEach((node: Konva.Node) => {
       const id = node.id();
       const element = elements.find((e) => e.id === id);
       if (!element) return;
@@ -34,18 +48,20 @@ export const TransformerLayer = () => {
       // Generic transform update for all elements
       // We rely on scaleX/scaleY instead of baking it into width/height
       // This prevents issues with negative scales (flipping) and "jumping"
-      if (['rect', 'ellipse', 'image', 'text', 'diamond', 'parallelogram', 'cylinder', 'cloud', 'arrow', 'line', 'connector', 'freehand'].includes(element.type)) {
-          updateElement(id, {
+      if (['rect', 'ellipse', 'image', 'text', 'diamond', 'cylinder', 'comment', 'arrow', 'line', 'connector', 'freehand'].includes(element.type)) {
+          const updates: any = {
               x: node.x(),
               y: node.y(),
               rotation: node.rotation(),
               scaleX: node.scaleX(),
               scaleY: node.scaleY(),
-              // For freehand, we might need to update 'transform' property specifically if we kept that structure
-              // But looking at previous code, freehand uses a nested 'transform' object in types, 
-              // while others use top-level properties.
-              // Let's check type definition.
-          } as any);
+          };
+          
+          if (element.type === 'text') {
+              updates.width = node.width();
+          }
+
+          updateElement(id, updates);
           
           if (element.type === 'freehand') {
                updateElement(id, {
@@ -74,6 +90,7 @@ export const TransformerLayer = () => {
           }
           return newBox;
         }}
+        onTransform={handleTransform}
         onTransformEnd={handleTransformEnd}
       />
     </Layer>

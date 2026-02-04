@@ -6,9 +6,8 @@ export type ElementType =
   | 'rect' 
   | 'ellipse' 
   | 'diamond' 
-  | 'parallelogram' 
   | 'cylinder' 
-  | 'cloud' 
+  | 'comment' 
   | 'line' 
   | 'arrow' 
   | 'connector' 
@@ -20,6 +19,7 @@ export interface BaseElement {
   type: ElementType;
   zIndex: number;
   locked?: boolean;
+  groupId?: string;
 }
 
 export interface Transform {
@@ -47,10 +47,11 @@ export interface FreehandElement extends BaseElement {
   points: Point[];
   stroke: StrokeStyle;
   transform: Transform;
+  mode?: 'draw' | 'erase';
 }
 
 export interface ShapeElement extends BaseElement {
-  type: 'rect' | 'ellipse' | 'diamond' | 'parallelogram' | 'cylinder' | 'cloud' | 'image';
+  type: 'rect' | 'ellipse' | 'diamond' | 'cylinder' | 'comment' | 'image';
   x: number;
   y: number;
   width: number;
@@ -67,7 +68,7 @@ export interface ShapeElement extends BaseElement {
 }
 
 export interface LineElement extends BaseElement {
-  type: 'line' | 'arrow' | 'connector';
+  type: 'line' | 'arrow';
   x: number;
   y: number;
   rotation: number;
@@ -77,6 +78,22 @@ export interface LineElement extends BaseElement {
   stroke: StrokeStyle;
   pointerLength?: number;
   pointerWidth?: number;
+  markers?: {
+    start?: boolean;
+    end?: boolean;
+  };
+}
+
+export interface ConnectorElement extends BaseElement {
+  type: 'connector';
+  source: { id: string; portId?: string; anchor?: { x: number; y: number } };
+  target: { id: string; portId?: string; anchor?: { x: number; y: number } };
+  stroke: StrokeStyle;
+  markers?: {
+    start?: boolean;
+    end?: boolean;
+  };
+  routeOffset?: number;
 }
 
 // ...
@@ -93,6 +110,21 @@ export interface TextElement extends BaseElement {
   scaleX: number;
   scaleY: number;
   width?: number;
+  align?: 'left' | 'center' | 'right';
+  fontStyle?: string; // 'normal', 'italic', 'bold', 'italic bold'
+  textDecoration?: string; // 'none', 'underline', 'line-through', 'underline line-through'
+}
+
+export interface Viewport {
+  zoom: number;
+  x: number;
+  y: number;
+}
+
+export interface WhiteboardPage {
+  width: number;
+  height: number;
+  background: string;
 }
 
 export interface WhiteboardData {
@@ -104,5 +136,5 @@ export interface WhiteboardData {
   };
   viewport: Viewport;
   page: WhiteboardPage;
-  elements: (FreehandElement | ShapeElement | LineElement | TextElement)[];
+  elements: (FreehandElement | ShapeElement | LineElement | ConnectorElement | TextElement)[];
 }

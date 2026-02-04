@@ -10,9 +10,10 @@ import {
   Circle, 
   ArrowRight, 
   Diamond, 
-  Cloud, 
+  MessageSquare, 
   Database, // for Cylinder
-  Slash // for Parallelogram
+  Route, // for Connector
+  Eraser // Eraser icon
 } from 'lucide-react';
 
 export const Toolbar = () => {
@@ -21,15 +22,16 @@ export const Toolbar = () => {
   const tools: { id: ToolType; icon: React.ReactNode; label: string }[] = [
     { id: 'select', icon: <MousePointer2 size={20} />, label: 'Select' },
     { id: 'hand', icon: <Hand size={20} />, label: 'Pan' },
+    { id: 'eraser', icon: <Eraser size={20} />, label: 'Eraser' },
     { id: 'pen', icon: <Pencil size={20} />, label: 'Pen' },
     { id: 'text', icon: <Type size={20} />, label: 'Text' },
     { id: 'rect', icon: <Square size={20} />, label: 'Rect' },
     { id: 'ellipse', icon: <Circle size={20} />, label: 'Ellipse' },
     { id: 'diamond', icon: <Diamond size={20} />, label: 'Diamond' },
-    { id: 'parallelogram', icon: <Slash size={20} style={{ transform: 'rotate(-45deg)' }} />, label: 'Parallelogram' },
     { id: 'cylinder', icon: <Database size={20} />, label: 'Cylinder' },
-    { id: 'cloud', icon: <Cloud size={20} />, label: 'Cloud' },
+    { id: 'comment', icon: <MessageSquare size={20} />, label: 'Comment' },
     { id: 'arrow', icon: <ArrowRight size={20} />, label: 'Arrow' },
+    { id: 'connector', icon: <Route size={20} />, label: 'Connector' },
   ];
 
   return (

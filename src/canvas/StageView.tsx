@@ -1,13 +1,15 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Stage, Layer, Rect, Line, Ellipse, Arrow } from 'react-konva';
+import { Stage, Layer, Rect, Line, Ellipse, Arrow, Circle } from 'react-konva';
 import Konva from 'konva';
 import { v4 as uuidv4 } from 'uuid';
 import { useBoardStore } from '../store/useBoardStore';
 import { ElementsLayer } from './ElementsLayer';
 import { TransformerLayer } from './TransformerLayer';
+import { getNearestPort, getConnectorPath } from '../utils/geometry';
+import { ShapeElement } from '../model/types';
 
 export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage> }) => {
-  const { viewport, setViewport, currentTool, page, addElement, elements, setSelected, setTool, updateElement, editingElementId, setEditingElement, isCanvasLocked } = useBoardStore();
+  const { viewport, setViewport, currentTool, page, addElement, elements, setSelected, setTool, updateElement, editingElementId, setEditingElement, isCanvasLocked, currentColor, currentFontSize, currentFontFamily, currentFontStyle, currentTextDecoration, eraserSize, penSize } = useBoardStore();
   // const stageRef = useRef<Konva.Stage>(null); // Removed local ref
   const [size, setSize] = useState({ width: window.innerWidth, height: window.innerHeight });
 
@@ -15,7 +17,14 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
   const [currentPoints, setCurrentPoints] = useState<number[]>([]);
   const [startPos, setStartPos] = useState<{x: number, y: number} | null>(null);
   const [currentShape, setCurrentShape] = useState<{x: number, y: number, w: number, h: number} | null>(null);
+  const [activeConnector, setActiveConnector] = useState<{
+      source: { id: string, portId?: string, anchor?: {x: number, y: number}, x: number, y: number },
+      end: { x: number, y: number, portId?: string, anchor?: {x: number, y: number}, elementId?: string }
+  } | null>(null);
+  const [highlightedPort, setHighlightedPort] = useState<{x: number, y: number} | null>(null);
   const isDrawing = useRef(false);
+  const previousToolRef = useRef<string | null>(null);
+  const isPanningWithMiddleMouse = useRef(false);
 
   useEffect(() => {
     const handleResize = () => {
@@ -72,6 +81,22 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
   };
 
   const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    // Middle click pan
+    if (e.evt.button === 1) {
+        e.evt.preventDefault();
+        previousToolRef.current = currentTool;
+        isPanningWithMiddleMouse.current = true;
+        setTool('hand');
+        
+        // Manually start dragging to avoid waiting for state update/re-render
+        const stage = stageRef.current;
+        if (stage) {
+            stage.draggable(true);
+            stage.startDrag();
+        }
+        return;
+    }
+
     // Select tool logic: deselect if clicked on stage
     if (currentTool === 'select') {
        if (e.target === e.target.getStage()) {
@@ -92,9 +117,11 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
                 x: pos.x,
                 y: pos.y,
                 text: 'Type here',
-                fontSize: 20,
-                fontFamily: 'Arial',
-                fill: '#000000',
+                fontSize: currentFontSize,
+                fontFamily: currentFontFamily,
+                fontStyle: currentFontStyle,
+                textDecoration: currentTextDecoration,
+                fill: currentColor,
                 rotation: 0,
                 scaleX: 1,
                 scaleY: 1,
@@ -106,7 +133,25 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
         return;
     }
 
-    if (['rect', 'ellipse', 'diamond', 'parallelogram', 'cylinder', 'cloud'].includes(currentTool)) {
+    if (currentTool === 'connector') {
+        const stage = e.target.getStage();
+        const pos = stage?.getRelativePointerPosition();
+        if (pos) {
+            const shapes = elements.filter(el => ['rect', 'ellipse', 'diamond', 'cylinder', 'cloud', 'image'].includes(el.type)) as ShapeElement[];
+            const nearest = getNearestPort(pos.x, pos.y, shapes);
+            
+            if (nearest) {
+                isDrawing.current = true;
+                setActiveConnector({
+                    source: { id: nearest.elementId, portId: nearest.portId, anchor: nearest.anchor, x: nearest.x, y: nearest.y },
+                    end: { x: pos.x, y: pos.y }
+                });
+            }
+        }
+        return;
+    }
+
+    if (['rect', 'ellipse', 'diamond', 'cylinder', 'comment'].includes(currentTool)) {
         const stage = e.target.getStage();
         const pos = stage?.getRelativePointerPosition();
         if (pos) {
@@ -134,6 +179,17 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
         if (pos) {
           setCurrentPoints([pos.x, pos.y]);
         }
+        return;
+    }
+
+    if (currentTool === 'eraser') {
+        isDrawing.current = true;
+        const stage = e.target.getStage();
+        const pos = stage?.getRelativePointerPosition();
+        if (pos) {
+          setCurrentPoints([pos.x, pos.y]);
+        }
+        return;
     }
   };
 
@@ -141,13 +197,49 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
     if (!isDrawing.current) return;
     
     const stage = e.target.getStage();
+
+    if (currentTool === 'eraser') {
+        const stage = e.target.getStage();
+        const pos = stage?.getRelativePointerPosition();
+        if (pos) {
+            setCurrentPoints((prev) => [...prev, pos.x, pos.y]);
+        }
+        return;
+    }
+
     const pos = stage?.getRelativePointerPosition();
     if (!pos) return;
 
-    if (['rect', 'ellipse', 'diamond', 'parallelogram', 'cylinder', 'cloud'].includes(currentTool) && startPos) {
+    if (['rect', 'ellipse', 'diamond', 'cylinder', 'comment'].includes(currentTool) && startPos) {
         const w = pos.x - startPos.x;
         const h = pos.y - startPos.y;
         setCurrentShape({ x: startPos.x, y: startPos.y, w, h });
+    } else if (currentTool === 'connector') {
+         const shapes = elements.filter(el => ['rect', 'ellipse', 'diamond', 'cylinder', 'comment', 'image'].includes(el.type)) as ShapeElement[];
+         
+         if (isDrawing.current && activeConnector) {
+             const nearest = getNearestPort(pos.x, pos.y, shapes);
+             if (nearest) {
+                  setActiveConnector({
+                      ...activeConnector,
+                      end: { x: nearest.x, y: nearest.y, portId: nearest.portId, anchor: nearest.anchor, elementId: nearest.elementId }
+                  });
+              } else {
+                 setActiveConnector({
+                     ...activeConnector,
+                     end: { x: pos.x, y: pos.y, portId: undefined }
+                 });
+             }
+             setHighlightedPort(null);
+         } else {
+             // Just hovering
+             const nearest = getNearestPort(pos.x, pos.y, shapes);
+             if (nearest) {
+                 setHighlightedPort({x: nearest.x, y: nearest.y});
+             } else {
+                 setHighlightedPort(null);
+             }
+         }
     } else if (currentTool === 'arrow') {
         setCurrentPoints((prev) => [prev[0], prev[1], pos.x, pos.y]);
     } else if (currentTool === 'pen') {
@@ -156,10 +248,19 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
   };
 
   const handleMouseUp = () => {
+    if (isPanningWithMiddleMouse.current) {
+        if (previousToolRef.current) {
+            setTool(previousToolRef.current as any);
+        }
+        isPanningWithMiddleMouse.current = false;
+        previousToolRef.current = null;
+        return;
+    }
+
     if (!isDrawing.current) return;
     isDrawing.current = false;
     
-    if (['rect', 'ellipse', 'diamond', 'parallelogram', 'cylinder', 'cloud'].includes(currentTool) && currentShape) {
+    if (['rect', 'ellipse', 'diamond', 'cylinder', 'comment'].includes(currentTool) && currentShape) {
         const finalX = currentShape.w < 0 ? currentShape.x + currentShape.w : currentShape.x;
         const finalY = currentShape.h < 0 ? currentShape.y + currentShape.h : currentShape.y;
         const finalW = Math.abs(currentShape.w);
@@ -175,7 +276,7 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
                 height: finalH,
                 rotation: 0,
                 style: {
-                    stroke: { color: '#000', width: 2 },
+                    stroke: { color: currentColor, width: 2 },
                     fill: { color: 'transparent' }
                 },
                 zIndex: elements.length + 1
@@ -183,6 +284,18 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
         }
         setStartPos(null);
         setCurrentShape(null);
+    } else if (currentTool === 'connector' && activeConnector) {
+        if (activeConnector.end.elementId && activeConnector.end.elementId !== activeConnector.source.id) {
+             addElement({
+                 id: uuidv4(),
+                 type: 'connector',
+                 source: { id: activeConnector.source.id, portId: activeConnector.source.portId, anchor: activeConnector.source.anchor },
+                 target: { id: activeConnector.end.elementId, portId: activeConnector.end.portId, anchor: activeConnector.end.anchor },
+                 stroke: { color: currentColor, width: 2 },
+                 zIndex: elements.length + 1
+             });
+        }
+        setActiveConnector(null);
     } else if (currentTool === 'arrow' && currentPoints.length === 4) {
         addElement({
             id: uuidv4(),
@@ -190,14 +303,14 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
             x: 0,
             y: 0,
             points: currentPoints,
-            stroke: { color: '#000', width: 2 },
+            stroke: { color: currentColor, width: 2 },
             rotation: 0,
             scaleX: 1,
             scaleY: 1,
             zIndex: elements.length + 1
         });
         setCurrentPoints([]);
-    } else if (currentTool === 'pen' && currentPoints.length > 2) {
+    } else if ((currentTool === 'pen' || currentTool === 'eraser') && currentPoints.length > 2) {
         const points: [number, number][] = [];
         for (let i = 0; i < currentPoints.length; i += 2) {
             points.push([currentPoints[i], currentPoints[i+1]]);
@@ -207,16 +320,20 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
             id: uuidv4(),
             type: 'freehand',
             points: points,
-            stroke: { color: '#000', width: 2 },
+            stroke: { 
+                color: currentTool === 'eraser' ? '#ffffff' : currentColor, 
+                width: currentTool === 'eraser' ? eraserSize : penSize 
+            },
             transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
-            zIndex: elements.length + 1
+            zIndex: elements.length + 1,
+            mode: currentTool === 'eraser' ? 'erase' : 'draw'
         });
         setCurrentPoints([]);
     }
   };
 
   const isDraggable = currentTool === 'hand' && !isCanvasLocked;
-  const cursorStyle = currentTool === 'hand' ? (isDraggable ? 'grab' : 'not-allowed') : currentTool === 'pen' ? 'crosshair' : 'default';
+  const cursorStyle = currentTool === 'hand' ? (isDraggable ? 'grab' : 'not-allowed') : currentTool === 'pen' ? 'crosshair' : currentTool === 'eraser' ? 'cell' : 'default';
 
   const editingElement = elements.find(el => el.id === editingElementId);
   
@@ -239,9 +356,9 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
-        onTouchStart={handleMouseDown} // Basic touch support
-        onTouchMove={handleMouseMove}
-        onTouchEnd={handleMouseUp}
+        onTouchStart={handleMouseDown as any} // Basic touch support
+        onTouchMove={handleMouseMove as any}
+        onTouchEnd={handleMouseUp as any}
       >
         <Layer>
           <Rect
@@ -260,12 +377,13 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
         <TransformerLayer />
 
         {/* Current Drawing Layer */}
-        {currentPoints.length > 0 && currentTool === 'pen' && (
+        {currentPoints.length > 0 && (currentTool === 'pen' || currentTool === 'eraser') && (
           <Layer>
             <Line
               points={currentPoints}
-              stroke="#000"
-              strokeWidth={2}
+              stroke={currentTool === 'eraser' ? '#cccccc' : currentColor}
+              strokeWidth={currentTool === 'eraser' ? eraserSize : penSize}
+              opacity={currentTool === 'eraser' ? 0.5 : 1}
               tension={0.5}
               lineCap="round"
               lineJoin="round"
@@ -276,7 +394,7 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
           <Layer>
             <Arrow
               points={currentPoints}
-              stroke="#000"
+              stroke={currentColor}
               strokeWidth={2}
               pointerLength={10}
               pointerWidth={10}
@@ -290,7 +408,7 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
                 y={currentShape.y}
                 width={currentShape.w}
                 height={currentShape.h}
-                stroke="#000"
+                stroke={currentColor}
                 strokeWidth={2}
              />
            </Layer>
@@ -300,9 +418,9 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
              <Ellipse
                 x={currentShape.x + currentShape.w / 2}
                 y={currentShape.y + currentShape.h / 2}
-                width={Math.abs(currentShape.w)}
-                height={Math.abs(currentShape.h)}
-                stroke="#000"
+                radiusX={Math.abs(currentShape.w) / 2}
+                radiusY={Math.abs(currentShape.h) / 2}
+                stroke={currentColor}
                 strokeWidth={2}
              />
            </Layer>
@@ -317,38 +435,56 @@ export const StageView = ({ stageRef }: { stageRef: React.RefObject<Konva.Stage>
                   currentShape.x, currentShape.y + currentShape.h / 2
                 ]}
                 closed
-                stroke="#000"
+                stroke={currentColor}
                 strokeWidth={2}
              />
            </Layer>
         )}
-        {currentShape && currentTool === 'parallelogram' && (
-           <Layer>
-             <Line
-                points={[
-                  currentShape.x + currentShape.w * 0.25, currentShape.y,
-                  currentShape.x + currentShape.w, currentShape.y,
-                  currentShape.x + currentShape.w * 0.75, currentShape.y + currentShape.h,
-                  currentShape.x, currentShape.y + currentShape.h
-                ]}
-                closed
-                stroke="#000"
-                strokeWidth={2}
-             />
-           </Layer>
-        )}
-        {currentShape && (currentTool === 'cylinder' || currentTool === 'cloud') && (
+        {currentShape && (currentTool === 'cylinder' || currentTool === 'comment') && (
            <Layer>
              <Rect
                 x={currentShape.x}
                 y={currentShape.y}
                 width={currentShape.w}
                 height={currentShape.h}
-                stroke="#000"
+                stroke={currentColor}
                 strokeWidth={2}
                 dash={[5, 5]}
              />
            </Layer>
+        )}
+        {activeConnector && (
+              <Layer>
+                   <Arrow
+                      points={getConnectorPath(
+                          { x: activeConnector.source.x, y: activeConnector.source.y, id: activeConnector.source.portId, anchor: activeConnector.source.anchor },
+                          { x: activeConnector.end.x, y: activeConnector.end.y, id: activeConnector.end.portId, anchor: activeConnector.end.anchor }
+                      )}
+                      // bezier={true}
+                      stroke={currentColor}
+                      strokeWidth={2}
+                      fill={currentColor}
+                      pointerLength={10}
+                      pointerWidth={10}
+                      // Default preview always shows end arrow, can add UI later to toggle start
+                      pointerAtEnding={true} 
+                      cornerRadius={5}
+                   />
+                   <Circle x={activeConnector.source.x} y={activeConnector.source.y} radius={4} fill={currentColor} />
+                   <Circle x={activeConnector.end.x} y={activeConnector.end.y} radius={4} fill={currentColor} />
+              </Layer>
+          )}
+        {highlightedPort && (
+            <Layer>
+                <Circle 
+                    x={highlightedPort.x} 
+                    y={highlightedPort.y} 
+                    radius={5} 
+                    stroke="#0096fd" 
+                    strokeWidth={2}
+                    fill="white"
+                />
+            </Layer>
         )}
       </Stage>
       {editingElement && editingElement.type === 'text' && (() => {

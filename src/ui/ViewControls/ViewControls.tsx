@@ -1,9 +1,8 @@
-import React from 'react';
-import { Minus, Plus, Maximize, Lock, Unlock } from 'lucide-react';
+import { Minus, Plus, Maximize, Lock, Unlock, Ruler, Magnet, AlignCenter, AlignLeft } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 
 export const ViewControls = () => {
-  const { viewport, setViewport, isCanvasLocked, setIsCanvasLocked } = useBoardStore();
+  const { viewport, setViewport, isCanvasLocked, setIsCanvasLocked, showRulers, setShowRulers, showSnapping, setShowSnapping, snapMode, setSnapMode } = useBoardStore();
 
   const handleZoomIn = () => {
     setViewport({
@@ -27,6 +26,10 @@ export const ViewControls = () => {
 
   const toggleLock = () => {
     setIsCanvasLocked(!isCanvasLocked);
+  };
+
+  const toggleRulers = () => {
+    setShowRulers(!showRulers);
   };
 
   return (
@@ -62,6 +65,77 @@ export const ViewControls = () => {
       >
         {isCanvasLocked ? <Lock size={20} /> : <Unlock size={20} />}
       </button>
+
+      <button 
+        onClick={toggleRulers}
+        style={{
+            padding: '8px',
+            border: 'none',
+            background: 'transparent',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: '4px',
+            color: showRulers ? '#4f46e5' : '#666',
+        }}
+        onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#f0f0f0'}
+        onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+        title={showRulers ? "Hide Rulers" : "Show Rulers"}
+      >
+        <Ruler size={20} />
+      </button>
+
+      {showRulers && (
+        <>
+          <div style={{ width: '1px', height: '24px', backgroundColor: '#e0e0e0', margin: '0 4px' }} />
+          
+          <button 
+            onClick={() => setShowSnapping(!showSnapping)}
+            style={{
+                padding: '8px',
+                border: 'none',
+                background: 'transparent',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: '4px',
+                color: showSnapping ? '#4f46e5' : '#666',
+            }}
+            onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#f0f0f0'}
+            onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+            title={showSnapping ? "Turn Snapping Off" : "Turn Snapping On"}
+          >
+            <Magnet size={20} />
+          </button>
+
+          {showSnapping && (
+            <button 
+                onClick={() => setSnapMode(snapMode === 'center' ? 'start' : 'center')}
+                style={{
+                    padding: '8px',
+                    border: 'none',
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: '4px',
+                    color: '#666',
+                    fontSize: '12px',
+                    gap: '4px'
+                }}
+                onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#f0f0f0'}
+                onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                title={`Snap Mode: ${snapMode === 'center' ? 'Center' : 'Start'}`}
+            >
+                {snapMode === 'center' ? <AlignCenter size={16} /> : <AlignLeft size={16} />}
+                {snapMode === 'center' ? 'Center' : 'Start'}
+            </button>
+          )}
+        </>
+      )}
 
       <div style={{ width: '1px', height: '24px', backgroundColor: '#e0e0e0', margin: '0 4px' }} />
 
